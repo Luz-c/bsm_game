@@ -1,0 +1,96 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/app/generated/prisma"
+}
+
+datasource db {
+  provider = "mongodb"
+}
+
+// =========================================================================
+// 1. Modèle User (Lien avec Clerk)
+// Stocke toutes les données persistantes du profil et des statistiques de jeu.
+// =========================================================================
+model User {
+  id              String   @id @default(auto()) @map("_id") @db.ObjectId
+
+  // CLÉ D'AUTHENTIFICATION : L'ID unique fourni par Clerk.
+  clerkId         String   @unique // Utilisé pour l'upsert/recherche côté API
+
+  // INFORMATIONS DU PROFIL (Peut être synchronisé avec Clerk)
+  name            String?  // Optionnel, peut être déduit du nom Clerk ou saisi par l'utilisateur
+  avatar          String   @default("🎮")
+  
+  // STATISTIQUES ET PROGRESSION (PlayerState & Stats)
+  level           Int      @default(1)
+  xp              Int      @default(0)
+  streak          Int      @default(0)
+  played          Int      @default(0)
+  won             Int      @default(0)
+  avgAttempts     Float    @default(0) 
+  bestStreak      Int      @default(0) 
+  
+  // INVENTAIRE ET RÉUSSITES
+  achievementsIds String[] // Tableau des IDs des réussites débloquées (e.g., ['perfect', 'streak_5'])
+  powerUps        Json     // Stocke les quantités de power-ups (e.g., { fifty: 3, hint: 3, ... })
+
+  // RELATIONS
+  scores          Score[]  @relation("UserScores")
+  mission         Mission? // Relation 1-à-1 vers la mission active (optionnel)
+
+  updatedAt       DateTime @updatedAt
+  createdAt       DateTime @default(now())
+
+  @@map("users")
+}
+
+// =========================================================================
+// 2. Modèle Score (Classement Historique)
+// Enregistre un résultat de partie pour le classement.
+// =========================================================================
+model Score {
+  id              String   @id @default(auto()) @map("_id") @db.ObjectId
+
+  score           Int
+
+  // RELATION AVEC L'UTILISATEUR
+  userId          String   @db.ObjectId
+  user            User     @relation("UserScores", fields: [userId], references: [id])
+  
+  // DONNÉES CASSÉES (Snapshot pour le classement):
+  // Permet d'afficher le classement sans joindre la table User à chaque fois.
+  userName        String
+  userAvatar      String
+
+  date            DateTime @default(now())
+
+  @@map("scores")
+}
+
+// =========================================================================
+// 3. Modèle Mission (Suivi Quotidien)
+// Suivi de la progression des missions individuelles.
+// =========================================================================
+model Mission {
+  id              String   @id @default(auto()) @map("_id") @db.ObjectId
+  
+  // Clé d'unicité avec l'utilisateur
+  userId          String   @unique @db.ObjectId
+  user            User     @relation(fields: [userId], references: [id])
+
+  // Détails de la mission
+  progress        Int      @default(0)
+  max             Int
+  reward          Int
+  
+  // Sert à déterminer quand réinitialiser la mission (logiciel)
+  lastResetDate   DateTime @default(now())
+
+  @@map("missions")
+}
